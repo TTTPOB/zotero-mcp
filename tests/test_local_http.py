@@ -6,7 +6,7 @@ import httpx2 as http
 import pytest
 from pyzotero import Zotero
 
-from zotero_mcp.client import Library
+from zotero_mcp.client import Library, LocalZotero
 from zotero_mcp.errors import LibraryError
 
 
@@ -32,7 +32,7 @@ def wire():
 
     transport = http.MockTransport(handler)
     client = http.Client(transport=transport)
-    zot = Zotero(
+    zot = LocalZotero(
         "0", "user", local=True, server_id="server-1", local_api_key="local-test-key", client=client
     )
     library = Library(lambda: zot)
@@ -331,7 +331,9 @@ def test_local_auth_uses_native_permission_endpoint(monkeypatch, tmp_path):
     monkeypatch.setattr(pyzotero, "Zotero", lambda *a, **k: zot)
     monkeypatch.setattr(config, "auth_path", lambda: tmp_path / "auth.json")
     assert cli.main(["authorize"]) == 0
-    assert config.load_auth().key == "new-local-key"
+    auth = config.load_auth()
+    assert auth is not None
+    assert auth.key == "new-local-key"
     assert len(calls) == 1
 
 
@@ -374,3 +376,57 @@ def test_attachment_upload_uses_local_receiver_and_registration(wire, monkeypatc
     assert len(uploads) == 1
     assert calls[-1].url.path == "/api/users/0/items/ATTACH01/file"
     assert b"upload=registration-test" in calls[-1].content
+
+
+def test_search_query_containing_the_word_tags_returns_items(wire):
+    library, calls, responses = wire
+    responses.append(
+        (
+            200,
+            [
+                {
+                    "key": "RFID0001",
+                    "version": 2,
+                    "data": {"itemType": "journalArticle", "title": "RFID tags survey"},
+                }
+            ],
+        )
+    )
+
+    result = library.search_items("RFID tags")
+
+    assert len(result["items"]) == 1
+    assert result["items"][0]["key"] == "RFID0001"
+    assert calls[0].url.path == "/api/users/0/items"
+
+
+def test_search_tag_filter_containing_the_word_tags_returns_items(wire):
+    library, calls, responses = wire
+    responses.append(
+        (
+            200,
+            [
+                {
+                    "key": "HASH0001",
+                    "version": 1,
+                    "data": {"itemType": "journalArticle", "title": "Hashtag culture"},
+                }
+            ],
+        )
+    )
+
+    result = library.search_items("x", tags=["hashtags"])
+
+    assert len(result["items"]) == 1
+    assert result["items"][0]["key"] == "HASH0001"
+    assert calls[0].url.path == "/api/users/0/items"
+
+
+def test_real_tags_endpoint_still_returns_tag_names(wire):
+    library, calls, responses = wire
+    responses.append((200, [{"tag": "review", "meta": {"numItems": 1}}]))
+
+    result = library.get_tags()
+
+    assert result["items"] == [{"tag": "review"}]
+    assert calls[0].url.path == "/api/users/0/tags"

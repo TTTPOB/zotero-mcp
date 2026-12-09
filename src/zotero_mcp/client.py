@@ -97,10 +97,23 @@ BINARY_SIGNATURES = (
 )
 
 
+class LocalZotero(Zotero):
+    """Pyzotero client that treats only real tag endpoints as tag responses."""
+
+    def _tags_data(self, retrieved: Any) -> Any:
+        # Pyzotero routes any URL containing "tags" here, including searches for the word.
+        # self_link is the URL of the request that just finished; pyzotero types
+        # self.request as optional, so reading .url would need an extra guard.
+        if self.self_link is not None and self.self_link.path.rstrip("/").endswith("/tags"):
+            return super()._tags_data(retrieved)
+        self.url_params = None
+        return retrieved
+
+
 def new_client(settings: Settings | None = None) -> Zotero:
     settings = settings or Settings.from_env()
     auth = load_auth()
-    return Zotero(
+    return LocalZotero(
         settings.library_id,
         settings.library_type,
         local=True,
