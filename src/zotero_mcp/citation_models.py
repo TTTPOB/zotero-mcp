@@ -4,13 +4,21 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from zotero_mcp.presentation import _FieldsSetModel
+
 
 class CitationItemError(BaseModel):
     code: str
     message: str
 
 
-class CitationItemSuccess(BaseModel):
+class CitationWarning(BaseModel):
+    code: Literal["DUPLICATE_CITATION_KEY"]
+    message: str
+    item_keys: list[str]
+
+
+class CitationItemSuccess(_FieldsSetModel):
     index: int
     key: str
     status: Literal["ok"]
@@ -20,6 +28,7 @@ class CitationItemSuccess(BaseModel):
     item_type: str
     title: str
     csl: dict[str, Any]
+    warnings: list[CitationWarning] | None = None
 
 
 class CitationItemFailure(BaseModel):

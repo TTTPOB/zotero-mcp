@@ -274,6 +274,14 @@ def _response_version(value: Any) -> int | None:
     return candidate if type(candidate) is int and candidate >= 0 else None
 
 
+# Better BibTeX before 8.0 stored keys in Extra; Zotero's CSL JSON exporter reads the
+# same "Citation Key: <key>" line, and BBT also accepts "citation-key" and "bibtex".
+_EXTRA_CITATION_KEY = re.compile(
+    r"^[ \t]*(?:citation[ -]?key|bibtex)[ \t]*:[ \t]*(\S+)[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
 def _stored_item_warnings(
     sent: dict[str, Any], stored: dict[str, Any], previous_extra: str = ""
 ) -> list[str]:
@@ -1447,6 +1455,9 @@ class Library:
         Use uri for Zotero Word/LibreOffice fields, select_link for note links, and
         citation_key plus csl for Pandoc/LaTeX. Never use links.alternate.href (a web
         page URL) as a citation URI. CSL is unchanged; its id is not a lookup key.
+        citation_key falls back to a legacy Better BibTeX "Citation Key:" line in Extra;
+        entries whose citation_key is shared by a different item in the same batch
+        carry a DUPLICATE_CITATION_KEY warning; the whole library is not checked.
         """
         keys = [key(k) for k in item_keys]
         returned = self.zot.top(itemKey=",".join(keys), include="data,csljson", limit=len(keys))
@@ -1504,7 +1515,9 @@ class Library:
                 if not isinstance(citation_key, str) or not citation_key.strip():
                     citation_key = csl.get("citation-key")
                 if not isinstance(citation_key, str) or not citation_key.strip():
-                    citation_key = None
+                    extra = data.get("extra")
+                    match = _EXTRA_CITATION_KEY.search(extra) if isinstance(extra, str) else None
+                    citation_key = match.group(1) if match else None
                 entry.update(
                     status="ok",
                     uri=f"http://zotero.org/{scope}/{library_id}/items/{item_key}",
@@ -1517,6 +1530,29 @@ class Library:
             except LibraryError as exc:
                 entry.update(status="error", error={"code": exc.code, "message": exc.message})
             entries.append(entry)
+        keys_by_citation_key: dict[str, list[str]] = {}
+        for entry in entries:
+            citation_key = entry.get("citation_key")
+            if entry.get("status") == "ok" and citation_key is not None:
+                sharing = keys_by_citation_key.setdefault(citation_key, [])
+                if entry["key"] not in sharing:
+                    sharing.append(entry["key"])
+        for entry in entries:
+            citation_key = entry.get("citation_key")
+            if entry.get("status") != "ok" or citation_key is None:
+                continue
+            sharing = keys_by_citation_key[citation_key]
+            if len(sharing) >= 2:
+                entry["warnings"] = [
+                    {
+                        "code": "DUPLICATE_CITATION_KEY",
+                        "message": (
+                            "Other items in this batch share this citation_key; "
+                            "Pandoc/LaTeX citations would resolve to only one of them."
+                        ),
+                        "item_keys": [other for other in sharing if other != entry["key"]],
+                    }
+                ]
         return {"items": entries}
 
     @operation()
