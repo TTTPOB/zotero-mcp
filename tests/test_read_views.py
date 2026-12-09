@@ -1,5 +1,8 @@
 import json
 
+import pytest
+
+from zotero_mcp.client import _tag_expression_matches
 from zotero_mcp.presentation import project_items
 
 
@@ -222,6 +225,31 @@ def test_parent_context_and_tag_scopes_share_one_batch_and_keep_search_paginatio
     )
     assert [item["key"] for item in result["items"]] == ["PDF00001", "PDF00002"]
     assert zot.items.call_count == 4
+
+
+@pytest.mark.parametrize(
+    "expression,actual,expected",
+    [
+        ("a", {"a"}, True),
+        ("-a", {"a"}, False),
+        ("-a", set(), True),
+        ("-a || b", {"a", "b"}, False),
+        ("-a || b", {"b"}, True),
+        ("-a || b", set(), True),
+        ("a || b", {"b"}, True),
+        (r"\-reading", {"-reading"}, True),
+        (r"\-reading", set(), False),
+        (r"-\-reading", {"-reading"}, False),
+        (r"-\-reading", set(), True),
+        ("review", {"Review"}, True),
+        ("-REVIEW", {"review"}, False),
+        ("-a ||", {"a"}, True),
+        ("a ||", {"a"}, True),
+        ("", {"a"}, False),
+    ],
+)
+def test_tag_expression_matches_native_negation_rules(expression, actual, expected):
+    assert _tag_expression_matches(expression, actual) is expected
 
 
 def test_note_summary_uses_first_nonempty_plain_text_line_in_every_list(library, zot):

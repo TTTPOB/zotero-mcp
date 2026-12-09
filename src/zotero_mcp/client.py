@@ -235,17 +235,22 @@ def _item_tags(item: Mapping[str, Any] | None) -> set[str]:
     }
 
 
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
 def _tag_expression_matches(expression: str, actual: set[str]) -> bool:
-    alternatives = [part.strip() for part in expression.split("||") if part.strip()]
-    if not alternatives:
-        return False
-    for alternative in alternatives:
-        if alternative.startswith("-"):
-            if alternative[1:] not in actual:
-                return True
-        elif alternative in actual:
-            return True
-    return False
+    # Mirror Zotero's local API: a leading "-" negates each || alternative
+    # (joined with OR), then a leading "\-" escapes a literal "-". Tags compare
+    # like SQLite COLLATE NOCASE, which folds ASCII letters only. Every split
+    # branch is a condition, empty ones included, as upstream does.
+    negate = expression.startswith("-")
+    if negate:
+        expression = expression[1:]
+    if expression.startswith("\\-"):
+        expression = expression[1:]
+    alternatives = [part.strip().translate(_ASCII_LOWER) for part in expression.split("||")]
+    folded = {tag.translate(_ASCII_LOWER) for tag in actual}
+    return any((alternative in folded) != negate for alternative in alternatives)
 
 
 def _tags_match(item: Mapping[str, Any] | None, tags: list[str]) -> bool:
@@ -630,7 +635,13 @@ class Library:
         tags: Annotated[
             list[ReadTag] | None,
             Field(
-                description="Tag filters combined with AND; each filter supports OR (a || b) and exclusion (-tag)."
+                description=(
+                    'Tag filters combine with AND. Within one filter, "||" is OR,'
+                    ' and a leading "-" negates every branch: "-a || b" matches items'
+                    " missing a or missing b (it excludes only items carrying both)."
+                    r' Start with "\-" for a literal leading dash.'
+                    " Matching is ASCII case-insensitive."
+                ),
             ),
         ] = None,
         item_type: Annotated[

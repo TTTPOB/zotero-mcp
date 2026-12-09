@@ -24,7 +24,7 @@
 
 搜索、最近条目、集合条目、子条目列表默认使用 `view=summary`；`view=metadata` 保留语义元数据，`view=raw` 返回原生记录。笔记和批注列表默认 metadata，保留正文。摘要始终保留 `key`、`version`、`item_type`、`title`，其余没有值的可选字段省略；`key` 可直接作为全文工具的 `item_key`。普通条目保留完整标题，笔记用去除 HTML 后的首个非空行作标题（最多 120 字符）。不会静默隐藏独立附件，也不从附件存在推断索引可读。
 
-搜索需要 `query` 或有效 `tags` 至少一项，tags-only 合法。`qmode=everything` 默认不排除附件，显式 `item_type` 筛选原生命中对象（空字符串或纯空白等同于不传；支持 `book || journalArticle`、`-attachment` 组合写法，类型名不是 Zotero 已知类型时返回 `INVALID_ARGUMENT`，可用 `get_item_schema` 查看）；子命中摘要提供 `parent_key` 及 `parent`（标题、作者、年份），在当前页统一批量读取父条目，保持上游顺序而不合并父子条目。`tag_scope=matched_item`（默认）由 Zotero 筛选命中对象的标签，`parent` / `either` 在当前原生页内检查相应层级。
+搜索需要 `query` 或有效 `tags` 至少一项，tags-only 合法。`qmode=everything` 默认不排除附件，显式 `item_type` 筛选原生命中对象（空字符串或纯空白等同于不传；支持 `book || journalArticle`、`-attachment` 组合写法，类型名不是 Zotero 已知类型时返回 `INVALID_ARGUMENT`，可用 `get_item_schema` 查看）；子命中摘要提供 `parent_key` 及 `parent`（标题、作者、年份），在当前页统一批量读取父条目，保持上游顺序而不合并父子条目。`tag_scope=matched_item`（默认）由 Zotero 筛选命中对象的标签，`parent` / `either` 在当前原生页内检查相应层级。标签表达式的 `-`、`\-` 与大小写规则与 Zotero 本地 API 一致，见 [读取视图](read-views.md)。
 
 整个 `query` 是一个 DOI（裸 DOI、`doi:` 前缀或 `https://doi.org/`、`http://dx.doi.org/` 链接，不区分大小写）或 ISBN-10/13（连字符、空格可有可无）时，`search_items` 进入**标识符精确查找**：只返回 DOI 字段（或 Extra 里的 `DOI:` 行）、ISBN 字段与之完全相等的顶层条目；只引用该 DOI 的论文、目标的子笔记和附件都不会返回，不需要 `qmode` / `item_type`。响应带 `identifier_lookup`（`type`、规范化后的 `value`、`match: "exact"`、`found`、每条命中的 `matches[].field`），0 条时 `found=false` 并附 `message`，表示库里没有该标识符。该模式下 `tags` / `tag_scope` 筛选命中条目本身，`offset`、`limit`、`next_offset`、`total` 只在精确命中的条目里翻页。详见 [读取视图与搜索](read-views.md)。
 
