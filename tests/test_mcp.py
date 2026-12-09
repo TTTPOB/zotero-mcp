@@ -2,6 +2,7 @@ import sys
 from datetime import timedelta
 
 from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.types import TextContent
 
 from zotero_mcp.server import READ_TOOLS, WRITE_TOOLS, build_server
 
@@ -23,13 +24,18 @@ async def test_protocol_discovery_read_write_and_shutdown(library, zot):
         assert len(tools) == len(READ_TOOLS) + len(WRITE_TOOLS)
         assert set(tools) == {f"zotero_{name}" for name in READ_TOOLS + WRITE_TOOLS}
         assert all("semantic" not in name for name in tools)
-        assert tools["zotero_delete_item"].annotations.destructiveHint
-        assert tools["zotero_search_items"].annotations.readOnlyHint
+        delete_annotations = tools["zotero_delete_item"].annotations
+        assert delete_annotations is not None
+        assert delete_annotations.destructiveHint
+        search_annotations = tools["zotero_search_items"].annotations
+        assert search_annotations is not None
+        assert search_annotations.readOnlyHint
         required = tools["zotero_update_item"].inputSchema["required"]
         assert set(required) == {"item_key", "version", "changes"}
 
         read = await session.call_tool("zotero_get_item_metadata", {"item_keys": ["ABCD1234"]})
         assert not read.isError
+        assert read.structuredContent is not None
         entry = read.structuredContent["items"][0]
         assert entry["status"] == "ok"
         assert entry["item"]["key"] == "ABCD1234"
@@ -43,6 +49,7 @@ async def test_protocol_discovery_read_write_and_shutdown(library, zot):
             },
         )
         assert not write.isError
+        assert write.structuredContent is not None
         assert write.structuredContent["ok"] is True
         zot.update_item.assert_called_once()
     zot.client.close.assert_called_once()
@@ -55,7 +62,9 @@ async def test_protocol_write_without_permission_returns_error(library, zot):
             "zotero_create_note", {"parent_key": "ABCD1234", "text": "note"}
         )
         assert result.isError
-        assert "authorize" in result.content[0].text
+        block = result.content[0]
+        assert isinstance(block, TextContent)
+        assert "authorize" in block.text
     zot.create_items.assert_not_called()
 
 

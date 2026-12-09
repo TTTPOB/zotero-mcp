@@ -207,7 +207,12 @@ async def test_http_session_serves_tools_without_authentication(library, zot):
 
     async with app.router.lifespan_context(app):
         async with http.AsyncClient(transport=transport, base_url=BASE_URL) as client:
-            async with streamable_http_client(f"{BASE_URL}/mcp", http_client=client) as (
+            # The MCP SDK types streamable_http_client against httpx while this project
+            # standardizes on httpx2 (see pyproject.toml); the wire behavior is identical.
+            async with streamable_http_client(
+                f"{BASE_URL}/mcp",
+                http_client=client,  # pyrefly: ignore [bad-argument-type]
+            ) as (
                 read,
                 write,
                 _,
@@ -225,11 +230,13 @@ async def test_http_session_serves_tools_without_authentication(library, zot):
                         "zotero_get_item_metadata", {"item_keys": ["ABCD1234"]}
                     )
                     assert not read_result.isError
+                    assert read_result.structuredContent is not None
                     assert read_result.structuredContent["items"][0]["item"]["key"] == "ABCD1234"
                     write_result = await session.call_tool(
                         "zotero_update_item",
                         {"item_key": "ABCD1234", "version": 7, "changes": {"title": "中文更新"}},
                     )
                     assert not write_result.isError
+                    assert write_result.structuredContent is not None
                     assert write_result.structuredContent["ok"] is True
     zot.update_item.assert_called_once()

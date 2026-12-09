@@ -93,4 +93,5 @@ async def test_mcp_returns_not_found_for_unknown_children_key(library, zot):
     async with create_connected_server_and_client_session(build_server(library)) as session:
         result = await session.call_tool("zotero_get_item_children", {"item_key": "ZZZZZZZZ"})
     assert result.isError
+    assert result.structuredContent is not None
     assert result.structuredContent["error"]["code"] == "NOT_FOUND"

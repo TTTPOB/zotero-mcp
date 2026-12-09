@@ -170,9 +170,10 @@ def test_attach_markdown_overrides_os_mime_guess(guessed_type, library, zot, mon
 def test_attach_markdown_writes_fixed_temp_file_and_reuses_attach_file(library, zot):
     zot.children.return_value = []
     zot.everything.side_effect = lambda items: items
-    observed = {}
+    observed: dict[str, object] = {}
 
     def upload(attachments, parentid=None, basedir=None):
+        assert basedir is not None
         source = Path(basedir, attachments[0]["filename"])
         observed["exists"] = source.is_file()
         observed["content"] = source.read_text(encoding="utf-8")

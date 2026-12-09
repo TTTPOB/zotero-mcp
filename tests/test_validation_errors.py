@@ -1,18 +1,31 @@
 import json
+from typing import Any
 
 import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.types import CallToolResult, TextContent
 
 from zotero_mcp.server import build_server
 
 URI = "http://zotero.org/users/1/items/ABCD2345"
 
 
+def narrow_structured(result: CallToolResult) -> dict[str, Any]:
+    assert result.structuredContent is not None
+    return result.structuredContent
+
+
+def text_content(result: CallToolResult) -> str:
+    block = result.content[0]
+    assert isinstance(block, TextContent)
+    return block.text
+
+
 async def _call(library, tool, arguments):
     async with create_connected_server_and_client_session(build_server(library)) as session:
         result = await session.call_tool(tool, arguments)
     assert result.isError
-    assert json.loads(result.content[0].text) == result.structuredContent
+    assert json.loads(text_content(result)) == result.structuredContent
     return result
 
 
@@ -24,7 +37,7 @@ def _error(result):
 
 
 def _assert_compact(result, *, forbidden=()):
-    text = result.content[0].text
+    text = text_content(result)
     assert "pydantic" not in text
     assert "errors.pydantic.dev" not in text
     assert "input_value" not in text
@@ -46,7 +59,7 @@ async def test_bad_key_names_the_element_and_the_format(library):
     assert "zotero_search_items" in message
     assert list(_error(result)["details"][0]["loc"]) == ["item_keys", 3]
     _assert_compact(result, forbidden=[URI])
-    assert len(result.content[0].text) < 400
+    assert len(text_content(result)) < 400
 
 
 @pytest.mark.anyio
@@ -76,7 +89,7 @@ async def test_overlong_list_reports_limit_and_count_without_echoing_keys(librar
         "item_keys accepts at most 50 entries, got 51; split the call into smaller batches."
     )
     _assert_compact(result, forbidden=["KEY00000", "KEY00050"])
-    assert len(result.content[0].text) < 400
+    assert len(text_content(result)) < 400
 
 
 @pytest.mark.anyio
@@ -145,9 +158,10 @@ async def test_several_problems_list_the_first_few_and_the_total(library):
 async def test_write_tool_keeps_the_write_envelope(library):
     result = await _call(library, "zotero_delete_item", {"item_key": "nope", "version": 1})
 
-    assert result.structuredContent["ok"] is False
-    assert result.structuredContent["status"] == "failed"
-    error = result.structuredContent["error"]
+    structured = narrow_structured(result)
+    assert structured["ok"] is False
+    assert structured["status"] == "failed"
+    error = structured["error"]
     assert error["code"] == "INVALID_ARGUMENT"
     assert error["message"].startswith("item_key must be an 8-character Zotero key")
 

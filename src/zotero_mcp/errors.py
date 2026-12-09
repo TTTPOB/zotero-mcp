@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sized
 from typing import Any
 
 import httpx2
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 from pyzotero import (
     ConflictError,
     CouldNotReachURLError,
@@ -67,7 +69,7 @@ class LibraryError(Exception):
             raise ValueError("LibraryError message must be a non-empty string.")
         self.code = code
         self.message = message
-        self.retryable = bool(retryable)
+        self.retryable = retryable
         self.details = details
         super().__init__(message)
 
@@ -166,7 +168,7 @@ def _short(value: Any, limit: int = 40) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def _format_problem(entry: dict[str, Any]) -> str:
+def _format_problem(entry: ErrorDetails) -> str:
     """Turn one pydantic error (type/loc/ctx) into a short, actionable clause."""
     kind = str(entry.get("type", ""))
     loc = tuple(entry.get("loc", ()))
@@ -187,7 +189,7 @@ def _format_problem(entry: dict[str, Any]) -> str:
                 f'{path} must be a list of Zotero keys, e.g. ["ABCD2345"]; got {_value_type(value)}'
             )
     if kind == "too_long" and "max_length" in ctx:
-        got = ctx.get("actual_length") or (len(value) if hasattr(value, "__len__") else "more")
+        got = ctx.get("actual_length") or (len(value) if isinstance(value, Sized) else "more")
         return (
             f"{path} accepts at most {ctx['max_length']} entries, got {got}; "
             "split the call into smaller batches"

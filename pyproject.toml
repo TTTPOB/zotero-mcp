@@ -26,6 +26,7 @@ dev = [
     # is how a request ends up serialized by one library and parsed by the
     # other's response types.
     "httpx2>=2.12,<3",
+    "pyrefly>=1.5.3",
 ]
 
 [project.urls]
@@ -46,6 +47,13 @@ packages = ["src/zotero_mcp"]
 testpaths = ["tests"]
 pythonpath = ["src"]
 asyncio_mode = "auto"
+
+[tool.pyrefly]
+project-includes = ["src", "tests", "scripts"]
+# tests/live imports live_support directly and is only reachable via pytest's
+# rootdir/testpath insertion, so the checker needs it on the search path too.
+search-path = ["src", "tests/live", "tests"]
+
 
 [tool.ruff]
 target-version = "py311"

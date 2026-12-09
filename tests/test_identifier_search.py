@@ -1,4 +1,7 @@
+from typing import Any
+
 import pytest
+from mcp.types import CallToolResult
 
 from zotero_mcp.client import IDENTIFIER_CANDIDATE_CAP
 from zotero_mcp.identifiers import matching_field, parse_identifier, stored_isbns
@@ -7,6 +10,17 @@ from zotero_mcp.identifiers import matching_field, parse_identifier, stored_isbn
 def native(key, title="Paper", item_type="journalArticle", **fields):
     data = {"itemType": item_type, "title": title, **fields}
     return {"key": key, "version": 1, "data": data}
+
+
+def narrow_structured(result: CallToolResult) -> dict[str, Any]:
+    assert result.structuredContent is not None
+    return result.structuredContent
+
+
+def require_identifier(query):
+    identifier = parse_identifier(query)
+    assert identifier is not None
+    return identifier
 
 
 @pytest.mark.parametrize(
@@ -24,13 +38,13 @@ def native(key, title="Paper", item_type="journalArticle", **fields):
     ],
 )
 def test_doi_query_forms_normalize_to_one_doi(query):
-    identifier = parse_identifier(query)
+    identifier = require_identifier(query)
     assert (identifier.kind, identifier.value) == ("doi", "10.1000/target.1")
     assert identifier.queries == ("10.1000/target.1",)
 
 
 def test_percent_encoded_doi_url_is_decoded():
-    identifier = parse_identifier("https://doi.org/10.1002/%28SICI%29ABC")
+    identifier = require_identifier("https://doi.org/10.1002/%28SICI%29ABC")
     assert identifier.value == "10.1002/(sici)abc"
 
 
@@ -39,7 +53,7 @@ def test_percent_encoded_doi_url_is_decoded():
     ["9780262035613", "978-0-262-03561-3", "978 0 262 03561 3", "ISBN 978-0-262-03561-3"],
 )
 def test_isbn13_forms_normalize_and_cover_the_isbn10_spelling(query):
-    identifier = parse_identifier(query)
+    identifier = require_identifier(query)
     assert (identifier.kind, identifier.value) == ("isbn", "9780262035613")
     assert identifier.accepted == {"9780262035613", "0262035618"}
     # Wildcard queries reach the stored value however it is hyphenated.
@@ -48,19 +62,19 @@ def test_isbn13_forms_normalize_and_cover_the_isbn10_spelling(query):
 
 @pytest.mark.parametrize("query", ["0262035618", "0-262-03561-8", "isbn:0-262-03561-8"])
 def test_isbn10_forms_normalize_to_isbn13(query):
-    identifier = parse_identifier(query)
+    identifier = require_identifier(query)
     assert identifier.value == "9780262035613"
     assert identifier.accepted == {"9780262035613", "0262035618"}
 
 
 def test_isbn10_with_x_check_digit():
-    identifier = parse_identifier("0-8044-2957-X")
+    identifier = require_identifier("0-8044-2957-X")
     assert identifier.accepted == {"080442957X", "9780804429573"}
     assert identifier.queries[-1] == "0%8%0%4%4%2%9%5%7%X"
 
 
 def test_isbn979_has_no_isbn10_spelling():
-    identifier = parse_identifier("979-10-90636-07-1")
+    identifier = require_identifier("979-10-90636-07-1")
     assert identifier.accepted == {"9791090636071"}
 
 
@@ -84,7 +98,7 @@ def test_other_queries_are_not_identifiers(query):
 
 
 def test_labelled_isbn_with_wrong_check_digit_is_looked_up_without_conversion():
-    identifier = parse_identifier("ISBN 9780262035614")
+    identifier = require_identifier("ISBN 9780262035614")
     assert identifier.accepted == {"9780262035614"}
 
 
@@ -100,9 +114,10 @@ def test_stored_isbn_values_are_parsed_leniently():
 
 
 def test_matching_field_covers_doi_field_extra_and_isbn():
-    doi = parse_identifier("10.1000/target.1")
+    doi = require_identifier("10.1000/target.1")
     assert matching_field(native("A", DOI="10.1000/TARGET.1"), doi) == ("DOI", "10.1000/TARGET.1")
-    assert matching_field(native("A", DOI="https://doi.org/10.1000/target.1"), doi)[0] == "DOI"
+    doi_url_match = matching_field(native("A", DOI="https://doi.org/10.1000/target.1"), doi)
+    assert doi_url_match is not None and doi_url_match[0] == "DOI"
     assert matching_field(native("A", DOI="10.1000/target.10"), doi) is None
     assert matching_field(native("A", DOI="10.1000/target"), doi) is None
     extra = native("A", extra="PMID: 1\nDOI: 10.1000/Target.1\nfoo")
@@ -110,9 +125,11 @@ def test_matching_field_covers_doi_field_extra_and_isbn():
     assert matching_field(native("A", extra="see DOI: 10.1000/target.1 inline"), doi) is None
     assert matching_field(native("A", abstractNote="10.1000/target.1"), doi) is None
 
-    isbn = parse_identifier("0262035618")
-    assert matching_field(native("B", ISBN="978-0-262-03561-3"), isbn)[0] == "ISBN"
-    assert matching_field(native("B", ISBN="9780262035613"), isbn)[0] == "ISBN"
+    isbn = require_identifier("0262035618")
+    isbn_hyphenated = matching_field(native("B", ISBN="978-0-262-03561-3"), isbn)
+    isbn_plain = matching_field(native("B", ISBN="9780262035613"), isbn)
+    assert isbn_hyphenated is not None and isbn_hyphenated[0] == "ISBN"
+    assert isbn_plain is not None and isbn_plain[0] == "ISBN"
     assert matching_field(native("B", ISBN="978-0-262-03561-4"), isbn) is None
 
 
@@ -258,7 +275,9 @@ async def test_identifier_lookup_is_exposed_and_executed_through_mcp(library, zo
             "zotero_search_items", {"query": "https://doi.org/10.1234/example"}
         )
 
+    assert tool.outputSchema is not None
     assert "identifier_lookup" in tool.outputSchema["properties"]
+    structured = narrow_structured(result)
     assert result.isError is False
-    assert result.structuredContent["items"][0]["key"] == "PAPER001"
-    assert result.structuredContent["identifier_lookup"]["found"] is True
+    assert structured["items"][0]["key"] == "PAPER001"
+    assert structured["identifier_lookup"]["found"] is True

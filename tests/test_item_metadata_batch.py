@@ -90,5 +90,6 @@ async def test_mcp_rejects_old_item_key_and_oversized_batches(library, zot):
 
     for result in (old, empty, many):
         assert result.isError
+        assert result.structuredContent is not None
         assert result.structuredContent["error"]["code"] == "INVALID_ARGUMENT"
     zot.items.assert_not_called()

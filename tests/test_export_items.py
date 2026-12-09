@@ -42,6 +42,7 @@ async def test_export_rejects_out_of_range_count(library, zot, keys):
     async with create_connected_server_and_client_session(build_server(library)) as session:
         result = await session.call_tool("zotero_export_items", {"item_keys": keys})
     assert result.isError
+    assert result.structuredContent is not None
     assert result.structuredContent["error"]["code"] == "INVALID_ARGUMENT"
     zot.top.assert_not_called()
 
@@ -124,6 +125,7 @@ async def test_export_error_reaches_the_client_with_details(library, zot):
             "zotero_export_items", {"item_keys": ["NOTE0001"], "format": "bibtex"}
         )
     assert result.isError
+    assert result.structuredContent is not None
     error = result.structuredContent["error"]
     assert error["code"] == "NOT_CITABLE"
     assert error["details"]["items"][0]["parent_key"] == "ABCD1234"

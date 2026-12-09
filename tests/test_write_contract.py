@@ -1,5 +1,8 @@
+from typing import Any
+
 import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.types import CallToolResult
 from pyzotero import PreConditionFailedError, ResourceNotFoundError
 
 from zotero_mcp.client import Library, write_result
@@ -7,11 +10,17 @@ from zotero_mcp.errors import (
     CONNECTION_ERROR,
     INVALID_ARGUMENT,
     NOT_FOUND,
+    UNKNOWN_ERROR,
     UNKNOWN_WRITE_RESULT,
     VERSION_CONFLICT,
     LibraryError,
 )
 from zotero_mcp.server import build_server
+
+
+def narrow_structured(result: CallToolResult) -> dict[str, Any]:
+    assert result.structuredContent is not None
+    return result.structuredContent
 
 
 def test_library_error_has_stable_payload():
@@ -78,6 +87,22 @@ def test_create_failures_map_http_status_without_inventing_keys():
     ]
     assert all("key" not in entry for entry in result["results"])
     assert all(entry["error"]["retryable"] is False for entry in result["results"])
+
+
+@pytest.mark.parametrize("code", [None, "x"])
+def test_failed_entry_with_non_integer_code_maps_to_unknown_error(code):
+    result = write_result(
+        {
+            "success": {"0": "NEW00001"},
+            "failed": {"1": {"code": code, "message": "mystery"}},
+        },
+        input_keys=[None, "SECOND02"],
+    )
+    assert result["ok"] is False
+    assert [entry["status"] for entry in result["results"]] == ["success", "failed"]
+    assert result["results"][0]["key"] == "NEW00001"
+    assert result["results"][1]["error"]["code"] == UNKNOWN_ERROR
+    assert result["results"][1]["error"]["details"]["http_status"] is code
 
 
 def test_write_result_missing_inputs_are_unknown_and_preserve_success():
@@ -167,5 +192,5 @@ async def test_invalid_write_arguments_have_machine_code(library, zot):
             "zotero_update_item", {"item_key": "bad", "version": 7, "changes": {"title": "new"}}
         )
     assert result.isError
-    assert result.structuredContent["error"]["code"] == INVALID_ARGUMENT
+    assert narrow_structured(result)["error"]["code"] == INVALID_ARGUMENT
     zot.update_item.assert_not_called()

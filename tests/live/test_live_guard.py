@@ -41,7 +41,11 @@ def test_every_registered_tool_is_covered_by_a_live_test():
     import asyncio
     import pathlib
 
-    tools = asyncio.run(build_server(Library(lambda: None)).list_tools())
+    # list_tools() only reads signatures; a throwing factory keeps the call offline.
+    def factory() -> Zotero:
+        raise AssertionError("not contacted when listing tool schemas")
+
+    tools = asyncio.run(build_server(Library(factory)).list_tools())
     source = "".join(p.read_text() for p in pathlib.Path(__file__).parent.glob("test_live_*.py"))
     missing = [t.name for t in tools if f'"{t.name.removeprefix("zotero_")}"' not in source]
     assert not missing, missing

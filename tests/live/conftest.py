@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from live_support import PDF_NEEDLE, TEXT_NEEDLE, minimal_pdf
 from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.types import TextContent
 from pyzotero import Zotero
 
 from zotero_mcp.client import Library
@@ -93,10 +94,14 @@ def mcp(library):
 
     def call(name, arguments=None, *, error=False):
         result = asyncio.run(_call(name, arguments or {}))
-        assert result.isError is error, result.content[0].text
+        block = result.content[0]
+        assert isinstance(block, TextContent)
+        assert result.isError is error, block.text
         # The text channel must serialize the structured result.
-        assert json.loads(result.content[0].text) == result.structuredContent
-        return result.structuredContent
+        structured = result.structuredContent
+        assert structured is not None
+        assert json.loads(block.text) == structured
+        return structured
 
     return call
 

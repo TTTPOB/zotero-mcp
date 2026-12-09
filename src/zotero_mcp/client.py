@@ -13,7 +13,7 @@ import threading
 from collections.abc import Callable, Mapping
 from functools import wraps
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 from urllib.parse import parse_qs, unquote, urlparse
 
 from pydantic import Field
@@ -24,7 +24,6 @@ from pyzotero import (
     Zotero,
 )
 
-from zotero_mcp.citation_models import CitationItemsResult
 from zotero_mcp.config import Settings, load_auth
 from zotero_mcp.errors import (
     ATTACHMENT_CONTENT_CONFLICT,
@@ -66,16 +65,13 @@ from zotero_mcp.fulltext_models import (
     FulltextRevision,
 )
 from zotero_mcp.identifiers import Identifier, matching_field, parse_identifier
-from zotero_mcp.models import ItemDataList, ItemKey, ItemKeyList, Version, WriteResult
+from zotero_mcp.models import ItemDataList, ItemKey, ItemKeyList, Version
 from zotero_mcp.presentation import (
-    ItemMetadataBatch,
-    ItemPage,
     ReadLimit,
     ReadOffset,
     ReadProjection,
     ReadTag,
     ReadView,
-    TagPage,
     project_items,
 )
 
@@ -95,6 +91,11 @@ BINARY_SIGNATURES = (
     b"Rar!",
     b"\x7fELF",
 )
+
+
+def close_client(zot: Zotero) -> None:
+    # Pyzotero always assigns an HTTP client before its constructor returns.
+    zot.client.close()  # pyrefly: ignore [missing-attribute]
 
 
 class LocalZotero(Zotero):
@@ -182,6 +183,15 @@ def _next_offset_from_link(link: str | None) -> int | None:
         return None
 
 
+class PageData(TypedDict):
+    """Plain dict every paged read returns; the MCP output model lives in server.py."""
+
+    items: list[dict[str, Any]]
+    offset: int
+    next_offset: int | None
+    total: NotRequired[int]
+
+
 def page(
     items: list,
     limit: int,
@@ -191,7 +201,7 @@ def page(
     consumed_count: int | None = None,
     links: Mapping[str, Any] | None = None,
     headers: Mapping[str, Any] | None = None,
-) -> ItemPage:
+) -> PageData:
     """Build a projected page using native response pagination when available."""
     projected = project_items(items, view)
     upstream_count = len(items) if consumed_count is None else consumed_count
@@ -207,7 +217,7 @@ def page(
         # pagination metadata is available. This remains a bounded fallback.
         next_offset = offset + upstream_count if upstream_count == limit else None
 
-    result: dict[str, Any] = {
+    result: PageData = {
         "items": projected,
         "offset": offset,
         "next_offset": next_offset,
@@ -424,10 +434,13 @@ def write_result(
         }
         if status == "failed":
             http_status = value["code"]
+            status_code: dict[object, str] = {
+                400: INVALID_ARGUMENT,
+                404: NOT_FOUND,
+                412: VERSION_CONFLICT,
+            }
             entry["error"] = {
-                "code": {400: INVALID_ARGUMENT, 404: NOT_FOUND, 412: VERSION_CONFLICT}.get(
-                    http_status, UNKNOWN_ERROR
-                ),
+                "code": status_code.get(http_status, UNKNOWN_ERROR),
                 "message": value["message"],
                 "retryable": False,
                 "details": {"http_status": http_status},
@@ -444,7 +457,7 @@ def write_result(
                     entry["warnings"] = warnings
         entries.append(entry)
 
-    normalized = {
+    normalized: dict[str, Any] = {
         "ok": not any(entry["status"] in {"failed", "unknown"} for entry in entries),
         "status": _result_status(entries),
         "results": entries,
@@ -522,7 +535,7 @@ def operation(*, write: bool = False):
 
     def decorate(method):
         @wraps(method)
-        def wrapped(self, *args, **kwargs):
+        def wrapped(self: "Library", *args, **kwargs):
             zot = None
             with self._lock:
                 try:
@@ -566,7 +579,7 @@ class Library:
         if self._zot is None:
             candidate = self._factory()
             if not candidate.local:
-                candidate.client.close()
+                close_client(candidate)
                 raise LibraryError("UNSUPPORTED_VERSION", "Only the Zotero local API is supported.")
             self._zot = candidate
         return self._zot
@@ -574,7 +587,7 @@ class Library:
     def close(self):
         with self._lock:
             if self._zot is not None:
-                self._zot.client.close()
+                close_client(self._zot)
                 self._zot = None
 
     def _read_version(self, kind: str, entity_key: str) -> int | None:
@@ -617,7 +630,7 @@ class Library:
         *,
         view: ReadView = "raw",
         consumed_count: int | None = None,
-    ) -> ItemPage:
+    ) -> PageData:
         request = getattr(self.zot, "request", None)
         return page(
             items,
@@ -673,7 +686,7 @@ class Library:
             ),
         ] = "matched_item",
         view: ReadProjection = "summary",
-    ) -> ItemPage:
+    ) -> dict[str, Any]:
         """Search requires a query or at least one valid tag.
 
         Return native metadata or attachment hits from Zotero's indexed text.
@@ -721,11 +734,8 @@ class Library:
         native_items = self.zot.items(**params)
         search_links = dict(self.zot.links) if isinstance(self.zot.links, Mapping) else None
         search_request = getattr(self.zot, "request", None)
-        search_headers = (
-            dict(search_request.headers)
-            if isinstance(getattr(search_request, "headers", None), Mapping)
-            else None
-        )
+        headers = getattr(search_request, "headers", None)
+        search_headers = dict(headers) if isinstance(headers, Mapping) else None
         parent_keys = {
             key(item["data"]["parentItem"])
             for item in native_items
@@ -761,7 +771,8 @@ class Library:
         )
         if view == "summary":
             for summary in result["items"]:
-                parent = parents.get(summary.get("parent_key"))
+                parent_key = summary.get("parent_key")
+                parent = parents.get(parent_key) if isinstance(parent_key, str) else None
                 if parent is not None:
                     parent_summary = project_items([parent])[0]
                     summary["parent"] = {
@@ -769,7 +780,7 @@ class Library:
                         for field in ("title", "creator_summary", "year")
                         if parent_summary.get(field) is not None and parent_summary[field] != ""
                     }
-        return result
+        return dict(result)
 
     def _lookup_identifier(
         self,
@@ -779,7 +790,7 @@ class Library:
         limit: int,
         offset: int,
         view: ReadView,
-    ) -> ItemPage:
+    ) -> dict[str, Any]:
         """Exact DOI/ISBN lookup.
 
         Zotero's own search is substring based and also hits papers that merely cite
@@ -815,12 +826,14 @@ class Library:
             if hit and (not tags or _tags_match(item, tags)):
                 matches.append((item, *hit))
         window = matches[offset : offset + limit]
-        result = page(
-            [item for item, _, _ in window],
-            limit,
-            offset,
-            view=view,
-            headers={"Total-Results": len(matches)},
+        result: dict[str, Any] = dict(
+            page(
+                [item for item, _, _ in window],
+                limit,
+                offset,
+                view=view,
+                headers={"Total-Results": len(matches)},
+            )
         )
         lookup: dict[str, Any] = {
             "type": identifier.kind,
@@ -853,7 +866,7 @@ class Library:
             ),
         ],
         view: ReadProjection = "metadata",
-    ) -> ItemMetadataBatch:
+    ) -> dict[str, list[dict[str, Any]]]:
         """Read 1–50 items by key; each result is ``{index, key, status, item | error}``.
 
         ``items`` follows the input order (duplicates included). A key Zotero does not
@@ -905,7 +918,7 @@ class Library:
         limit: ReadLimit = 25,
         offset: ReadOffset = 0,
         view: ReadProjection = "summary",
-    ) -> ItemPage:
+    ) -> PageData:
         """List an item's child attachments, notes or annotations."""
         parent = key(item_key)
         children = self.zot.children(parent, **pagination(limit, offset))
@@ -922,7 +935,7 @@ class Library:
             Literal["summary", "raw"],
             Field(description="Compact collection summary, or native Zotero raw records."),
         ] = "summary",
-    ) -> ItemPage:
+    ) -> PageData:
         """List collections with keys, versions, names and item counts by default."""
         result = self._page(self.zot.collections(**pagination(limit, offset)), limit, offset)
         if view == "summary":
@@ -948,7 +961,7 @@ class Library:
         limit: ReadLimit = 25,
         offset: ReadOffset = 0,
         view: ReadProjection = "summary",
-    ) -> ItemPage:
+    ) -> PageData:
         """List the top-level items directly in a collection, as summaries by default.
 
         Child attachments and notes are not listed (Zotero's non-top endpoint would
@@ -976,7 +989,7 @@ class Library:
         )
 
     @operation()
-    def get_tags(self, limit: ReadLimit = 100, offset: ReadOffset = 0) -> TagPage:
+    def get_tags(self, limit: ReadLimit = 100, offset: ReadOffset = 0) -> PageData:
         """List tag names in the configured local library.
 
         Each entry in ``items`` is ``{"tag": "<name>"}``; tag type and item counts
@@ -993,7 +1006,7 @@ class Library:
         limit: ReadLimit = 25,
         offset: ReadOffset = 0,
         view: ReadProjection = "summary",
-    ) -> ItemPage:
+    ) -> PageData:
         """List all top-level items, including independent attachments, as summaries."""
         return self._page(
             self.zot.top(sort="dateAdded", direction="desc", **pagination(limit, offset)),
@@ -1012,7 +1025,7 @@ class Library:
         limit: ReadLimit = 25,
         offset: ReadOffset = 0,
         view: ReadProjection = "metadata",
-    ) -> ItemPage:
+    ) -> PageData:
         """Read notes, optionally restricted to a parent item."""
         params = {**pagination(limit, offset), "itemType": "note"}
         if not parent_key:
@@ -1030,7 +1043,7 @@ class Library:
         limit: ReadLimit = 25,
         offset: ReadOffset = 0,
         view: ReadProjection = "metadata",
-    ) -> ItemPage:
+    ) -> PageData:
         """Read Zotero reader annotations belonging to an attachment."""
         attachment = key(attachment_key)
         items = self.zot.children(attachment, itemType="annotation", **pagination(limit, offset))
@@ -1396,7 +1409,9 @@ class Library:
             return
         if self._item_type_names is None:
             self._item_type_names = frozenset(
-                entry["itemType"] for entry in self.zot.item_types() if "itemType" in entry
+                entry["itemType"]
+                for entry in self.zot.item_types()
+                if isinstance(entry, dict) and "itemType" in entry
             )
         unknown = [name for name in wanted if name not in self._item_type_names]
         if not unknown:
@@ -1449,7 +1464,7 @@ class Library:
             ItemKeyList,
             Field(description="1–50 Zotero item keys; results retain input order and duplicates."),
         ],
-    ) -> CitationItemsResult:
+    ) -> dict[str, list[dict[str, Any]]]:
         """Get per-key citation data for top-level bibliographic items.
 
         Use uri for Zotero Word/LibreOffice fields, select_link for note links, and
@@ -1576,7 +1591,8 @@ class Library:
         keys = [key(k) for k in item_keys]
         result = self.zot.top(itemKey=",".join(keys), format=format, limit=len(item_keys))
         request = self.zot.request
-        text = request.text
+        # A successful pyzotero top() call stores the response on request.
+        text = request.text  # pyrefly: ignore [missing-attribute]
         # Zotero skips keys that /items/top does not list (children, unknown keys)
         # without any error; its Total-Results header counts the items it exported.
         distinct = list(dict.fromkeys(keys))
@@ -1626,7 +1642,7 @@ class Library:
         )
 
     @operation(write=True)
-    def add_items(self, items: ItemDataList) -> WriteResult:
+    def add_items(self, items: ItemDataList) -> dict[str, Any]:
         """Create 1 to 50 items, notes or annotations from Zotero item-data objects.
 
         Use zotero_get_item_schema to check fields. Child notes/annotations need
@@ -1661,7 +1677,7 @@ class Library:
                 description="Changed Zotero fields only; arrays replace whole arrays, so preserve entries you want to keep."
             ),
         ],
-    ) -> WriteResult:
+    ) -> dict[str, Any]:
         """Patch item metadata, a note or annotation using its last-read local version.
 
         Only supplied fields change. Arrays such as tags, creators and collections
@@ -1673,7 +1689,7 @@ class Library:
         """
         if not changes or {"key", "version", "data", "library"} & changes.keys():
             raise ValueError("Provide changed fields only, without key/version/data/library.")
-        payload = {
+        payload: dict[str, Any] = {
             **copy.deepcopy(changes),
             "key": key(item_key),
             "version": version,
@@ -1714,7 +1730,7 @@ class Library:
             return None
 
     @operation(write=True)
-    def delete_item(self, item_key: ItemKey, version: Version) -> WriteResult:
+    def delete_item(self, item_key: ItemKey, version: Version) -> dict[str, Any]:
         """Permanently delete an item (including child items), note or annotation.
 
         This does not move it to Trash. Supply its last-read local version. A missing
@@ -1749,7 +1765,7 @@ class Library:
         tags: Annotated[
             list[str] | None, Field(description="Tag names to assign to the new note.")
         ] = None,
-    ) -> WriteResult:
+    ) -> dict[str, Any]:
         """Create a child note. Escape plain text by default; as_html preserves Zotero HTML."""
         content = text if as_html else "<p>" + html.escape(text).replace("\n", "<br/>") + "</p>"
         if title:
@@ -1780,7 +1796,7 @@ class Library:
                 pattern=r"^(?:[A-Za-z0-9]{8})?$",
             ),
         ] = None,
-    ) -> WriteResult:
+    ) -> dict[str, Any]:
         """Create a collection, optionally under a parent collection."""
         if not name.strip():
             raise ValueError("A collection name cannot be empty.")
@@ -1803,7 +1819,7 @@ class Library:
                 pattern=r"^(?:[A-Za-z0-9]{8})?$",
             ),
         ] = None,
-    ) -> WriteResult:
+    ) -> dict[str, Any]:
         """Rename/move a collection. Use parent_collection='' to move it to the root.
 
         A missing collection is NOT_FOUND. A concurrent change is VERSION_CONFLICT with
@@ -1847,7 +1863,7 @@ class Library:
         )
 
     @operation(write=True)
-    def delete_collection(self, collection_key: ItemKey, version: Version) -> WriteResult:
+    def delete_collection(self, collection_key: ItemKey, version: Version) -> dict[str, Any]:
         """Permanently delete a collection. Library items remain; child collections are also removed.
 
         A missing collection is NOT_FOUND; a concurrent change is VERSION_CONFLICT with
@@ -1960,7 +1976,7 @@ class Library:
         remove: Annotated[
             list[str] | None, Field(description="Tag names to remove, preserving all other tags.")
         ] = None,
-    ) -> WriteResult:
+    ) -> dict[str, Any]:
         """Add/remove tags while preserving other tags and tag types.
 
         Read each item's current local version before writing. On the first error,
@@ -2014,7 +2030,7 @@ class Library:
                 description="Add or remove collection membership; removing does not delete items."
             ),
         ],
-    ) -> WriteResult:
+    ) -> dict[str, Any]:
         """Add/remove up to 50 items from a collection, preserving other memberships.
 
         Stop at the first failure and report completed and pending keys.
@@ -2045,7 +2061,7 @@ class Library:
         title: str | None = None,
         *,
         content_type_override: str | None = None,
-    ) -> WriteResult:
+    ) -> dict[str, Any]:
         """Copy an existing absolute-path file into Zotero's local attachment storage.
 
         No URL download. If upload fails after creation, returns the attachment key
@@ -2153,7 +2169,7 @@ class Library:
             str | None,
             Field(description="Attachment title; omit or use an empty string to use the filename."),
         ] = None,
-    ) -> WriteResult:
+    ) -> dict[str, Any]:
         """Copy a local file into Zotero attachment storage.
 
         No version is returned after upload; read the attachment before editing it.
@@ -2161,7 +2177,9 @@ class Library:
         return self._attach_file(parent_key, file_path, title)
 
     @operation(write=True)
-    def attach_markdown(self, parent_key: ItemKey, content: AttachmentTextContent) -> WriteResult:
+    def attach_markdown(
+        self, parent_key: ItemKey, content: AttachmentTextContent
+    ) -> dict[str, Any]:
         """Create or reuse the fixed Markdown attachment for one paper.
 
         Uploads return no version; read the attachment before editing it. Reused

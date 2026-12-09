@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Lint, format, type checks and the offline test suite before each commit.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+exec uv run --group dev python scripts/check.py

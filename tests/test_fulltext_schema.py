@@ -43,6 +43,7 @@ async def test_fulltext_tools_expose_constrained_inputs_and_success(library, zot
     assert find_schema["max_matches"]["minimum"] == 1
     assert find_schema["max_matches"]["maximum"] == 100
     assert not result.isError
+    assert result.structuredContent is not None
     assert result.structuredContent["attachment_key"] == "ATTACH01"
 
 
@@ -52,10 +53,14 @@ async def test_original_attachment_tools_expose_safe_schemas_and_annotations(lib
 
     read = tools["zotero_read_attachment_text"]
     write = tools["zotero_attach_markdown"]
-    assert read.annotations.readOnlyHint is True
-    assert read.annotations.destructiveHint is False
-    assert write.annotations.readOnlyHint is False
-    assert write.annotations.destructiveHint is False
+    read_annotations = read.annotations
+    write_annotations = write.annotations
+    assert read_annotations is not None
+    assert write_annotations is not None
+    assert read_annotations.readOnlyHint is True
+    assert read_annotations.destructiveHint is False
+    assert write_annotations.readOnlyHint is False
+    assert write_annotations.destructiveHint is False
     assert read.inputSchema["properties"]["max_characters"] == {
         "default": 50000,
         "description": "Maximum Unicode code points per chunk (1–50,000).",
@@ -78,5 +83,6 @@ async def test_fulltext_schema_rejects_bad_key_as_structured_error(library, zot)
         )
 
     assert result.isError is True
+    assert result.structuredContent is not None
     assert result.structuredContent["error"]["code"] == "INVALID_ARGUMENT"
     zot.fulltext_item.assert_not_called()

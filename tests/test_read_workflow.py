@@ -50,6 +50,7 @@ async def test_deterministic_read_workflow_and_envelope_sizes(library, zot):
     ) as session:
         recent = await session.call_tool("zotero_get_recent", {"limit": 1})
         assert recent.isError is False
+        assert recent.structuredContent is not None
         page = recent.structuredContent
         summary = page["items"][0]
         read_key = summary["key"]
@@ -61,6 +62,7 @@ async def test_deterministic_read_workflow_and_envelope_sizes(library, zot):
             {"item_key": read_key, "offset": 0, "max_characters": 10},
         )
         assert first.isError is False
+        assert first.structuredContent is not None
         attachment_key = first.structuredContent["attachment_key"]
         revision = first.structuredContent["text_revision"]
         assert attachment_key == "PDF00001"
@@ -75,6 +77,8 @@ async def test_deterministic_read_workflow_and_envelope_sizes(library, zot):
             },
         )
         assert second.isError is False
+        assert first.structuredContent is not None
+        assert second.structuredContent is not None
         assert first.structuredContent["content"] + second.structuredContent["content"] == content
         assert second.structuredContent["attachment_key"] == attachment_key
 

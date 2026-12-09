@@ -15,6 +15,7 @@ async def test_out_of_range_limit_explains_max_and_paging(library, zot, tool, li
         result = await session.call_tool(tool, arguments)
 
     assert result.isError
+    assert result.structuredContent is not None
     error = result.structuredContent["error"]
     assert error["code"] == "INVALID_ARGUMENT"
     assert "between 1 and 100" in error["message"]

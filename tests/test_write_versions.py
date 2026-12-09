@@ -3,12 +3,25 @@
 import copy
 import json
 from datetime import timedelta
+from typing import Any
 
 from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.types import CallToolResult, TextContent
 from write_support import item_versions
 
 from zotero_mcp.client import write_result
 from zotero_mcp.server import build_server
+
+
+def narrow_structured(result: CallToolResult) -> dict[str, Any]:
+    assert result.structuredContent is not None
+    return result.structuredContent
+
+
+def text_content(result: CallToolResult) -> str:
+    block = result.content[0]
+    assert isinstance(block, TextContent)
+    return block.text
 
 
 def test_create_results_use_the_native_entity_version(library, zot):
@@ -107,9 +120,9 @@ async def test_mcp_result_has_only_set_fields_and_the_version(library, zot, item
             "zotero_update_item",
             {"item_key": "ABCD1234", "version": 7, "changes": {"title": "new"}},
         )
-    content = result.structuredContent
+    content = narrow_structured(result)
     assert result.isError is False
     assert content["version"] == content["results"][0]["version"] == 8
     for legacy in ("successful", "success", "unchanged", "failed", "unknown", "pending"):
         assert legacy not in content
-    assert json.loads(result.content[0].text) == content
+    assert json.loads(text_content(result)) == content

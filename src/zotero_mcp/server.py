@@ -1,14 +1,29 @@
 """Official MCP SDK, stdio transport and a fixed, small tool list."""
 
 import json
+from collections.abc import Callable
 from contextlib import asynccontextmanager
+from functools import wraps
+from inspect import signature
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
+from zotero_mcp.citation_models import CitationItemsResult
 from zotero_mcp.client import Library
 from zotero_mcp.errors import UNKNOWN_WRITE_RESULT, from_exception
+from zotero_mcp.fulltext_models import (
+    AttachmentTextChunk,
+    FulltextChunk,
+    FulltextFindResult,
+)
+from zotero_mcp.models import WriteResult
+from zotero_mcp.presentation import (
+    ItemMetadataBatch,
+    ItemPage,
+    TagPage,
+)
 
 READ_TOOLS = (
     "search_items",
@@ -47,6 +62,38 @@ CREATE_TOOLS = {
     "attach_file",
     "attach_markdown",
 }
+
+# Read tools return plain dicts at runtime; the MCP output model is attached here so
+# their outputSchema stays the published Pydantic model.
+READ_OUTPUT_MODELS = {
+    "search_items": ItemPage,
+    "get_item_metadata": ItemMetadataBatch,
+    "get_item_children": ItemPage,
+    "get_collections": ItemPage,
+    "get_collection_items": ItemPage,
+    "get_tags": TagPage,
+    "get_recent": ItemPage,
+    "get_notes": ItemPage,
+    "get_annotations": ItemPage,
+    "get_item_fulltext": FulltextChunk,
+    "find_item_fulltext": FulltextFindResult,
+    "read_attachment_text": AttachmentTextChunk,
+    "get_citation_items": CitationItemsResult,
+}
+
+
+def _with_output_model(method: Callable[..., Any], model: type) -> Callable[..., Any]:
+    """Keep Python dict returns separate from the MCP validation model."""
+
+    @wraps(method)
+    def tool(*args, **kwargs):
+        return method(*args, **kwargs)
+
+    # FastMCP derives its output model from the callable's inspected signature.
+    tool.__dict__["__signature__"] = signature(method, eval_str=True).replace(
+        return_annotation=model
+    )
+    return tool
 
 
 class ZoteroMCP(FastMCP):
@@ -173,8 +220,10 @@ def build_server(
     )
     for name in READ_TOOLS + WRITE_TOOLS:
         readonly = name in READ_TOOLS
+        method = getattr(library, name)
+        model = READ_OUTPUT_MODELS.get(name) if readonly else WriteResult
         mcp.add_tool(
-            getattr(library, name),
+            _with_output_model(method, model) if model is not None else method,
             name=f"zotero_{name}",
             structured_output=True,
             annotations=ToolAnnotations(

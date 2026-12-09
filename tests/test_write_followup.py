@@ -1,9 +1,22 @@
 import json
 from datetime import timedelta
+from typing import Any
 
 from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.types import CallToolResult, TextContent
 
 from zotero_mcp.server import build_server
+
+
+def narrow_structured(result: CallToolResult) -> dict[str, Any]:
+    assert result.structuredContent is not None
+    return result.structuredContent
+
+
+def text_content(result: CallToolResult) -> str:
+    block = result.content[0]
+    assert isinstance(block, TextContent)
+    return block.text
 
 
 def test_attachment_upload_success_list_does_not_collide_with_write_schema(library, zot, tmp_path):
@@ -38,9 +51,10 @@ async def test_protocol_attachment_upload_success_list_is_schema_compatible(libr
             {"parent_key": "ABCD1234", "file_path": str(path)},
         )
     assert result.isError is False
-    assert result.structuredContent["key"] == "NEW00001"
-    assert "upload" not in result.structuredContent
-    assert json.loads(result.content[0].text) == result.structuredContent
+    structured = narrow_structured(result)
+    assert structured["key"] == "NEW00001"
+    assert "upload" not in structured
+    assert json.loads(text_content(result)) == structured
 
 
 async def test_protocol_attachment_upload_none_is_unknown_with_key_and_stage(
@@ -57,12 +71,13 @@ async def test_protocol_attachment_upload_none_is_unknown_with_key_and_stage(
             {"parent_key": "ABCD1234", "file_path": str(path)},
         )
     assert result.isError is True
-    assert result.structuredContent["status"] == "unknown"
-    assert result.structuredContent["key"] == "NEW00001"
-    assert result.structuredContent["results"][0]["stage"] == "upload"
-    assert result.structuredContent["error"]["code"] == "UNKNOWN_WRITE_RESULT"
-    assert result.structuredContent["error"]["retryable"] is False
-    assert json.loads(result.content[0].text) == result.structuredContent
+    structured = narrow_structured(result)
+    assert structured["status"] == "unknown"
+    assert structured["key"] == "NEW00001"
+    assert structured["results"][0]["stage"] == "upload"
+    assert structured["error"]["code"] == "UNKNOWN_WRITE_RESULT"
+    assert structured["error"]["retryable"] is False
+    assert json.loads(text_content(result)) == structured
 
 
 async def test_protocol_add_missing_batch_result_is_unknown_but_keeps_success(library, zot):
@@ -75,11 +90,12 @@ async def test_protocol_add_missing_batch_result_is_unknown_but_keeps_success(li
             {"items": [{"itemType": "book"}, {"itemType": "book"}]},
         )
     assert result.isError is True
-    assert result.structuredContent["status"] == "unknown"
-    assert result.structuredContent["results"][0]["key"] == "NEW00001"
-    assert result.structuredContent["results"][1]["status"] == "unknown"
-    assert result.structuredContent["error"]["code"] == "UNKNOWN_WRITE_RESULT"
-    assert json.loads(result.content[0].text) == result.structuredContent
+    structured = narrow_structured(result)
+    assert structured["status"] == "unknown"
+    assert structured["results"][0]["key"] == "NEW00001"
+    assert structured["results"][1]["status"] == "unknown"
+    assert structured["error"]["code"] == "UNKNOWN_WRITE_RESULT"
+    assert json.loads(text_content(result)) == structured
 
 
 def test_interrupted_batch_marks_only_current_item_unknown(library, zot):
@@ -105,15 +121,16 @@ async def test_protocol_interrupted_batch_is_error_with_completed_entries(librar
             {"item_keys": ["ABCD1234", "SECOND02", "THIRD003"], "add": ["new"]},
         )
     assert result.isError is True
-    assert result.structuredContent["status"] == "unknown"
-    assert [entry["status"] for entry in result.structuredContent["results"]] == [
+    structured = narrow_structured(result)
+    assert structured["status"] == "unknown"
+    assert [entry["status"] for entry in structured["results"]] == [
         "success",
         "unknown",
         "pending",
     ]
-    assert result.structuredContent["results"][1]["error"]["code"] == "UNKNOWN_WRITE_RESULT"
-    assert result.structuredContent["results"][2]["key"] == "THIRD003"
-    assert json.loads(result.content[0].text) == result.structuredContent
+    assert structured["results"][1]["error"]["code"] == "UNKNOWN_WRITE_RESULT"
+    assert structured["results"][2]["key"] == "THIRD003"
+    assert json.loads(text_content(result)) == structured
 
 
 async def test_protocol_write_connection_is_unknown_and_not_retryable(library, zot):
@@ -126,10 +143,11 @@ async def test_protocol_write_connection_is_unknown_and_not_retryable(library, z
             {"item_key": "ABCD1234", "version": 7, "changes": {"title": "new"}},
         )
     assert result.isError is True
-    assert result.structuredContent["status"] == "unknown"
-    assert result.structuredContent["error"]["code"] == "UNKNOWN_WRITE_RESULT"
-    assert result.structuredContent["error"]["retryable"] is False
-    assert json.loads(result.content[0].text) == result.structuredContent
+    structured = narrow_structured(result)
+    assert structured["status"] == "unknown"
+    assert structured["error"]["code"] == "UNKNOWN_WRITE_RESULT"
+    assert structured["error"]["retryable"] is False
+    assert json.loads(text_content(result)) == structured
 
 
 def test_attachment_upload_empty_mapping_is_unknown_with_key(library, zot, tmp_path):

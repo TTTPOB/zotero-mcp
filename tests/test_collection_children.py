@@ -90,6 +90,7 @@ async def test_mcp_error_payload_lists_children(library, zot, mixed_items):
         )
 
     assert result.isError
+    assert result.structuredContent is not None
     assert result.structuredContent["status"] == "failed"
     error = result.structuredContent["error"]
     assert error["code"] == "CHILD_ITEM_NOT_ALLOWED"

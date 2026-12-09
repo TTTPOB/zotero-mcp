@@ -9,6 +9,7 @@ from zotero_mcp import __version__
 def authorize() -> None:
     from pyzotero import Zotero
 
+    from zotero_mcp.client import close_client
     from zotero_mcp.config import LocalAuth, Settings, auth_path, save_auth
 
     settings = Settings.from_env()
@@ -21,12 +22,17 @@ def authorize() -> None:
             raise ValueError(
                 "One-time permission was not saved. Run authorize again and choose Always Allow."
             )
-        save_auth(LocalAuth(server_id=zot.server_id, key=result["key"]))
+        # A successful authorize_local() has already resolved the server ID.
+        server_id = zot.server_id
+        if not isinstance(server_id, str):
+            raise ValueError("Zotero did not report its server ID after authorization.")
+        auth = LocalAuth(server_id=server_id, key=result["key"])
+        save_auth(auth)
         print(
             f"Local write permission saved to {auth_path()}. Restart the MCP server if it is running."
         )
     finally:
-        zot.client.close()
+        close_client(zot)
 
 
 def serve(transport: str, host: str | None, port: int | None) -> None:

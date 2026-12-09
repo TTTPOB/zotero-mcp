@@ -1,10 +1,23 @@
 import json
 from datetime import timedelta
+from typing import Any
 
 from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.types import CallToolResult, TextContent
 from pyzotero import ResourceNotFoundError
 
 from zotero_mcp.server import build_server
+
+
+def narrow_structured(result: CallToolResult) -> dict[str, Any]:
+    assert result.structuredContent is not None
+    return result.structuredContent
+
+
+def text_content(result: CallToolResult) -> str:
+    block = result.content[0]
+    assert isinstance(block, TextContent)
+    return block.text
 
 
 async def test_protocol_error_has_structured_content_and_is_error(library, zot):
@@ -16,9 +29,10 @@ async def test_protocol_error_has_structured_content_and_is_error(library, zot):
             "zotero_create_note", {"parent_key": "ABCD1234", "text": "note"}
         )
     assert result.isError is True
-    assert result.structuredContent["ok"] is False
-    assert result.structuredContent["error"]["code"] == "UNAUTHORIZED"
-    assert json.loads(result.content[0].text) == result.structuredContent
+    structured = narrow_structured(result)
+    assert structured["ok"] is False
+    assert structured["error"]["code"] == "UNAUTHORIZED"
+    assert json.loads(text_content(result)) == structured
 
 
 async def test_protocol_input_validation_uses_same_machine_error(library, zot):
@@ -34,9 +48,10 @@ async def test_protocol_input_validation_uses_same_machine_error(library, zot):
             },
         )
     assert result.isError is True
-    assert result.structuredContent["error"]["code"] == "INVALID_ARGUMENT"
-    assert result.structuredContent["error"]["details"][0]["loc"] == ["action"]
-    assert json.loads(result.content[0].text) == result.structuredContent
+    structured = narrow_structured(result)
+    assert structured["error"]["code"] == "INVALID_ARGUMENT"
+    assert structured["error"]["details"][0]["loc"] == ["action"]
+    assert json.loads(text_content(result)) == structured
     zot.update_item.assert_not_called()
 
 
@@ -47,7 +62,7 @@ async def test_protocol_missing_metadata_key_is_a_per_key_error(library, zot):
     ) as session:
         result = await session.call_tool("zotero_get_item_metadata", {"item_keys": ["ABCD1234"]})
     assert result.isError is False
-    assert result.structuredContent["items"] == [
+    assert narrow_structured(result)["items"] == [
         {
             "index": 0,
             "key": "ABCD1234",
@@ -64,8 +79,9 @@ async def test_protocol_not_found_error_is_structured(library, zot):
     ) as session:
         result = await session.call_tool("zotero_get_item_children", {"item_key": "ABCD1234"})
     assert result.isError is True
-    assert result.structuredContent["error"]["code"] == "NOT_FOUND"
-    assert json.loads(result.content[0].text) == result.structuredContent
+    structured = narrow_structured(result)
+    assert structured["error"]["code"] == "NOT_FOUND"
+    assert json.loads(text_content(result)) == structured
 
 
 async def test_protocol_success_and_error_fit_write_output_schema(library, zot):
@@ -83,22 +99,25 @@ async def test_protocol_success_and_error_fit_write_output_schema(library, zot):
             {"item_key": "bad", "version": 7, "changes": {"title": "new"}},
         )
     schema = tools["zotero_update_item"].outputSchema
+    assert schema is not None
     assert schema["required"] == ["ok"]
     assert set(schema["properties"]) == {"ok", "status", "results", "key", "version", "error"}
     assert schema["additionalProperties"] is False
-    assert set(success.structuredContent) == {"ok", "status", "results", "key", "version"}
-    assert set(success.structuredContent["results"][0]) == {
+    success_content = narrow_structured(success)
+    invalid_content = narrow_structured(invalid)
+    assert set(success_content) == {"ok", "status", "results", "key", "version"}
+    assert set(success_content["results"][0]) == {
         "input_index",
         "status",
         "key",
         "version",
     }
     assert success.isError is False
-    assert success.structuredContent["ok"] is True
-    assert json.loads(success.content[0].text) == success.structuredContent
+    assert success_content["ok"] is True
+    assert json.loads(text_content(success)) == success_content
     assert invalid.isError is True
-    assert invalid.structuredContent["ok"] is False
-    assert invalid.structuredContent["error"]["code"] == "INVALID_ARGUMENT"
+    assert invalid_content["ok"] is False
+    assert invalid_content["error"]["code"] == "INVALID_ARGUMENT"
 
 
 def test_create_annotations_are_non_destructive(library):
@@ -112,5 +131,9 @@ def test_create_annotations_are_non_destructive(library):
         "zotero_create_collection",
         "zotero_attach_file",
     ):
-        assert tools[name].annotations.destructiveHint is False
-    assert tools["zotero_delete_item"].annotations.destructiveHint is True
+        annotations = tools[name].annotations
+        assert annotations is not None
+        assert annotations.destructiveHint is False
+    delete_annotations = tools["zotero_delete_item"].annotations
+    assert delete_annotations is not None
+    assert delete_annotations.destructiveHint is True

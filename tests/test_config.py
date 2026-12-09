@@ -22,7 +22,9 @@ def test_local_is_unconditional(monkeypatch):
         assert zot.server_id == "server"
         assert zot.library_id == "0"
     finally:
-        zot.client.close()
+        http_client = zot.client
+        assert http_client is not None
+        http_client.close()
 
 
 @pytest.mark.parametrize(
@@ -71,7 +73,9 @@ def test_failed_atomic_save_keeps_existing_key(tmp_path, monkeypatch):
     monkeypatch.setattr(config.os, "replace", fail)
     with pytest.raises(OSError):
         config.save_auth(config.LocalAuth("new-server", "new-key"), path)
-    assert config.load_auth(path).key == "old-key"
+    reloaded = config.load_auth(path)
+    assert reloaded is not None
+    assert reloaded.key == "old-key"
     assert list(tmp_path.iterdir()) == [path]
 
 
@@ -140,4 +144,6 @@ def test_local_client_without_auth(monkeypatch):
     try:
         assert zot.local and zot.local_api_key is None
     finally:
-        zot.client.close()
+        http_client = zot.client
+        assert http_client is not None
+        http_client.close()

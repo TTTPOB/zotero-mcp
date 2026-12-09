@@ -45,6 +45,10 @@ async def test_get_tags_over_mcp_matches_output_schema(library, zot):
         schema = tools["zotero_get_tags"].outputSchema
         result = await session.call_tool("zotero_get_tags", {})
 
-    assert "tag" in schema["$defs"]["TagEntry"]["properties"]
+    assert schema is not None
+    defs = schema["$defs"]
+    assert "tag" in defs["TagEntry"]["properties"]
     assert not result.isError
-    assert result.structuredContent["items"] == [{"tag": "alpha"}, {"tag": "beta"}]
+    structured = result.structuredContent
+    assert structured is not None
+    assert structured["items"] == [{"tag": "alpha"}, {"tag": "beta"}]

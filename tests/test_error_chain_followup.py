@@ -1,13 +1,26 @@
 import json
 from datetime import timedelta
+from typing import Any
 
 import httpx2
 from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.types import CallToolResult, TextContent
 from pyzotero import CouldNotReachURLError, PreConditionFailedError, ResourceNotFoundError
 
 from zotero_mcp.errors import UNKNOWN_WRITE_RESULT, VERSION_CONFLICT, LibraryError, from_exception
 from zotero_mcp.fulltext import text_revision
 from zotero_mcp.server import build_server
+
+
+def narrow_structured(result: CallToolResult) -> dict[str, Any]:
+    assert result.structuredContent is not None
+    return result.structuredContent
+
+
+def text_content(result: CallToolResult) -> str:
+    block = result.content[0]
+    assert isinstance(block, TextContent)
+    return block.text
 
 
 def test_unwrap_stops_at_business_error():
@@ -35,8 +48,9 @@ async def test_protocol_read_connection_error_keeps_real_cause(library, zot):
     ) as session:
         result = await session.call_tool("zotero_search_items", {"query": "text"})
     assert result.isError is True
-    assert result.structuredContent["error"]["code"] == "CONNECTION_ERROR"
-    assert json.loads(result.content[0].text) == result.structuredContent
+    structured = narrow_structured(result)
+    assert structured["error"]["code"] == "CONNECTION_ERROR"
+    assert json.loads(text_content(result)) == structured
 
 
 async def test_protocol_write_412_keeps_version_conflict(library, zot):
@@ -54,9 +68,10 @@ async def test_protocol_write_412_keeps_version_conflict(library, zot):
             {"item_key": "ABCD1234", "version": 7, "changes": {"title": "new"}},
         )
     assert result.isError is True
-    assert result.structuredContent["error"]["code"] == VERSION_CONFLICT
-    assert result.structuredContent["error"]["details"]["operation"] == "update_item"
-    assert json.loads(result.content[0].text) == result.structuredContent
+    structured = narrow_structured(result)
+    assert structured["error"]["code"] == VERSION_CONFLICT
+    assert structured["error"]["details"]["operation"] == "update_item"
+    assert json.loads(text_content(result)) == structured
 
 
 async def test_protocol_no_index_preserves_attachment_key(library, zot):
@@ -73,11 +88,12 @@ async def test_protocol_no_index_preserves_attachment_key(library, zot):
             {"item_key": "ATTACH01"},
         )
     assert result.isError is True
-    error = result.structuredContent["error"]
+    structured = narrow_structured(result)
+    error = structured["error"]
     assert error["code"] == "FULLTEXT_NOT_INDEXED"
     assert error["retryable"] is False
     assert error["details"] == {"attachment_key": "ATTACH01", "reason": "not_indexed"}
-    assert json.loads(result.content[0].text) == result.structuredContent
+    assert json.loads(text_content(result)) == structured
 
 
 async def test_protocol_ambiguous_candidates_preserve_details(library, zot):
@@ -91,16 +107,16 @@ async def test_protocol_ambiguous_candidates_preserve_details(library, zot):
     ) as session:
         result = await session.call_tool("zotero_get_item_fulltext", {"item_key": "ABCD1234"})
     assert result.isError is True
-    assert result.structuredContent["error"]["code"] == "FULLTEXT_ATTACHMENT_AMBIGUOUS"
-    assert result.structuredContent["error"]["details"]["candidate_count"] == 2
+    structured = narrow_structured(result)
+    assert structured["error"]["code"] == "FULLTEXT_ATTACHMENT_AMBIGUOUS"
+    assert structured["error"]["details"]["candidate_count"] == 2
     assert [
-        candidate["attachment_key"]
-        for candidate in result.structuredContent["error"]["details"]["candidates"]
+        candidate["attachment_key"] for candidate in structured["error"]["details"]["candidates"]
     ] == [
         "ATTACH01",
         "ATTACH02",
     ]
-    assert json.loads(result.content[0].text) == result.structuredContent
+    assert json.loads(text_content(result)) == structured
 
 
 async def test_protocol_revision_mismatch_preserves_details(library, zot):
@@ -121,7 +137,8 @@ async def test_protocol_revision_mismatch_preserves_details(library, zot):
         )
     assert first.isError is False
     assert result.isError is True
-    assert result.structuredContent["error"]["code"] == "FULLTEXT_REVISION_MISMATCH"
-    assert result.structuredContent["error"]["details"]["expected"] == text_revision("old")
-    assert result.structuredContent["error"]["details"]["actual"] == text_revision("new")
-    assert json.loads(result.content[0].text) == result.structuredContent
+    structured = narrow_structured(result)
+    assert structured["error"]["code"] == "FULLTEXT_REVISION_MISMATCH"
+    assert structured["error"]["details"]["expected"] == text_revision("old")
+    assert structured["error"]["details"]["actual"] == text_revision("new")
+    assert json.loads(text_content(result)) == structured
