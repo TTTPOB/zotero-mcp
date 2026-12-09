@@ -135,15 +135,26 @@ def test_offsets_are_zero_based_unicode_code_points_and_coverage_is_explicit(lib
     assert result["content"] == "𠮷乙"
     assert result["offset"] == 1
     assert result["next_offset"] == 3
-    assert result["offset_unit"] == "unicode_code_point"
-    assert result["offset_base"] == 0
-    assert result["index_coverage"] == {"indexed_pages": 2, "total_pages": 5}
-    assert result["reading_coverage"] == {
-        "start": 1,
-        "end": 3,
-        "total_characters": 4,
-        "reached_end": False,
-        "complete": False,
+    assert result["total_characters"] == 4
+    assert not {"offset_unit", "offset_base", "index", "reading_coverage"} & set(result)
+    assert result["index_coverage"] == {
+        "indexed_pages": 2,
+        "total_pages": 5,
+        "indexed_chars": None,
+        "total_chars": None,
+    }
+
+
+def test_index_coverage_reports_chars_without_pages(library, zot):
+    zot.fulltext_item.return_value = {"content": "abcde", "indexedChars": 3, "totalChars": 7}
+
+    result = library.get_item_fulltext("ATTACH01", max_characters=3)
+
+    assert result["index_coverage"] == {
+        "indexed_pages": None,
+        "total_pages": None,
+        "indexed_chars": 3,
+        "total_chars": 7,
     }
 
 
@@ -153,13 +164,9 @@ def test_tail_chunk_reaches_end_without_claiming_full_coverage(library, zot):
 
     result = library.get_item_fulltext("ATTACH01", offset=2, max_characters=2)
 
-    assert result["reading_coverage"] == {
-        "start": 2,
-        "end": 4,
-        "total_characters": 4,
-        "reached_end": True,
-        "complete": False,
-    }
+    assert result["offset"] == 2
+    assert result["next_offset"] is None
+    assert result["total_characters"] == 4
 
 
 def test_initial_chunk_covering_all_text_is_complete(library, zot):
@@ -168,13 +175,9 @@ def test_initial_chunk_covering_all_text_is_complete(library, zot):
 
     result = library.get_item_fulltext("ATTACH01", max_characters=2)
 
-    assert result["reading_coverage"] == {
-        "start": 0,
-        "end": 2,
-        "total_characters": 2,
-        "reached_end": True,
-        "complete": True,
-    }
+    assert result["offset"] == 0
+    assert result["next_offset"] is None
+    assert result["total_characters"] == 2
 
 
 def test_offset_beyond_text_is_rejected_before_returning_invalid_interval():

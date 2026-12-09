@@ -16,7 +16,6 @@ from zotero_mcp.fulltext_models import (
     FulltextFindResult,
     FulltextMatch,
     IndexCoverage,
-    ReadingCoverage,
 )
 
 
@@ -190,24 +189,18 @@ def parse_fulltext_response(response: Any, *, attachment_key: str) -> tuple[str,
     return content, dict(response)
 
 
-def coverage(
-    response: Mapping[str, Any], *, start: int, end: int, total: int
-) -> tuple[IndexCoverage, ReadingCoverage]:
-    """Build explicit index and reading coverage without inferring page accuracy."""
+def index_coverage(response: Mapping[str, Any]) -> IndexCoverage:
+    """Report the index coverage Zotero provides for this response verbatim."""
     indexed_pages = response.get("indexedPages")
     total_pages = response.get("totalPages")
-    index_coverage: IndexCoverage = {
+    indexed_chars = response.get("indexedChars")
+    total_chars = response.get("totalChars")
+    return {
         "indexed_pages": indexed_pages if isinstance(indexed_pages, int) else None,
         "total_pages": total_pages if isinstance(total_pages, int) else None,
+        "indexed_chars": indexed_chars if isinstance(indexed_chars, int) else None,
+        "total_chars": total_chars if isinstance(total_chars, int) else None,
     }
-    reading_coverage: ReadingCoverage = {
-        "start": start,
-        "end": end,
-        "total_characters": total,
-        "reached_end": end == total,
-        "complete": start == 0 and end == total,
-    }
-    return index_coverage, reading_coverage
 
 
 def make_chunk(
@@ -225,8 +218,6 @@ def make_chunk(
             details={"offset": offset, "total_characters": len(content)},
         )
     end = min(offset + max_characters, len(content))
-    index = {key: value for key, value in response.items() if key != "content"}
-    index_coverage, reading_coverage = coverage(response, start=offset, end=end, total=len(content))
     return {
         "attachment_key": attachment_key,
         "content": content[offset:end],
@@ -234,11 +225,7 @@ def make_chunk(
         "next_offset": end if end < len(content) else None,
         "total_characters": len(content),
         "text_revision": text_revision(content),
-        "offset_unit": "unicode_code_point",
-        "offset_base": 0,
-        "index": index,
-        "index_coverage": index_coverage,
-        "reading_coverage": reading_coverage,
+        "index_coverage": index_coverage(response),
     }
 
 
@@ -305,8 +292,6 @@ def make_find_result(
     max_matches: int,
 ) -> FulltextFindResult:
     matches, total_matches = find_matches(content, query, context_characters, max_matches)
-    index = {key: value for key, value in response.items() if key != "content"}
-    index_coverage, _ = coverage(response, start=0, end=0, total=len(content))
     has_more = total_matches > len(matches)
     return {
         "attachment_key": attachment_key,
@@ -314,12 +299,8 @@ def make_find_result(
         "match_count": len(matches),
         "total_matches": total_matches,
         "has_more": has_more,
-        "truncated": has_more,
         "matches": matches,
         "text_revision": text_revision(content),
         "total_characters": len(content),
-        "offset_unit": "unicode_code_point",
-        "offset_base": 0,
-        "index": index,
-        "index_coverage": index_coverage,
+        "index_coverage": index_coverage(response),
     }

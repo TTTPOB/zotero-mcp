@@ -191,7 +191,9 @@ def test_fulltext_uses_index_and_character_paging(library, zot):
     assert result["attachment_key"] == "ATTACH01"
     assert result["content"] == "乙丙"
     assert result["next_offset"] == 3
-    assert result["index"]["indexedPages"] == 2
+    assert result["index_coverage"]["indexed_pages"] == 2
+    assert result["index_coverage"]["total_pages"] == 3
+    assert not {"offset_unit", "offset_base", "index", "reading_coverage"} & set(result)
 
 
 def test_multiple_attachments_are_not_probed_or_silently_replaced(library, zot):

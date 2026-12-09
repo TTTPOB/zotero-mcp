@@ -23,7 +23,7 @@ def test_find_returns_actual_code_point_positions_and_context(library, zot):
     assert result["match_count"] == 2
     assert result["total_matches"] == 2
     assert result["has_more"] is False
-    assert result["truncated"] is False
+    assert not {"offset_unit", "offset_base", "index", "truncated"} & set(result)
     assert result["matches"] == [
         {
             "start": 1,
@@ -40,9 +40,12 @@ def test_find_returns_actual_code_point_positions_and_context(library, zot):
             "snippet_end": 11,
         },
     ]
-    assert result["offset_unit"] == "unicode_code_point"
-    assert result["offset_base"] == 0
-    assert result["index_coverage"] == {"indexed_pages": 1, "total_pages": 1}
+    assert result["index_coverage"] == {
+        "indexed_pages": 1,
+        "total_pages": 1,
+        "indexed_chars": None,
+        "total_chars": None,
+    }
     zot.item.assert_not_called()
     zot.children.assert_not_called()
 
@@ -54,7 +57,6 @@ def test_find_is_literal_and_can_limit_overlapping_results(library, zot):
     assert result["match_count"] == 1
     assert result["total_matches"] == 2
     assert result["has_more"] is True
-    assert result["truncated"] is True
     assert result["matches"][0] == {
         "start": 1,
         "end": 4,
@@ -122,5 +124,6 @@ async def test_find_rejects_invalid_arguments(library, zot, kwargs):
     async with create_connected_server_and_client_session(build_server(library)) as session:
         result = await session.call_tool("zotero_find_item_fulltext", kwargs)
     assert result.isError
+    assert result.structuredContent is not None
     assert result.structuredContent["error"]["code"] == "INVALID_ARGUMENT"
     zot.fulltext_item.assert_not_called()

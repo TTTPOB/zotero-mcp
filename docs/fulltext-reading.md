@@ -43,10 +43,9 @@
 
 ## 覆盖范围
 
-返回结果同时保留 Zotero 原始的 `index` 字段，并提供两个明确的覆盖字段：
+本次返回范围由 `offset`、`next_offset` 和 `total_characters` 表达：`next_offset` 为 `null` 表示已读到索引文本末尾；`offset` 为 0 且 `next_offset` 为 `null` 表示一次返回了全部索引文本。这只表示本工具返回给调用者的范围，不表示已经读完论文。
 
-- `index_coverage.indexed_pages` / `total_pages` 是 Zotero 报告的索引页数。缺失时为 `null`，不会从附件类型或页数推断。索引页数不保证表格、公式、图片文字或文本顺序准确。
-- `reading_coverage.start` / `end` 是本次返回片段在完整索引文本中的 code point 区间，`reached_end` 表示本次片段是否触及文本末尾，`complete` 只有在本次片段从 0 开始并覆盖到末尾时才为 true。它表示本工具返回给调用者的阅读范围，不表示已经读完论文。
+`index_coverage` 报告 Zotero 索引自身的覆盖情况，共 4 个字段：`indexed_pages` / `total_pages`（索引页数）与 `indexed_chars` / `total_chars`（索引字符数）。值来自 Zotero 响应，缺失时为 `null`，不会从附件类型或页数推断，也不自行计算。索引页数不保证表格、公式、图片文字或文本顺序准确。
 
 没有可读索引时返回 `FULLTEXT_NOT_INDEXED`。该错误不代表附件不存在，只表示此次 Zotero 全文端点没有可用文本。Zotero 对“尚未索引”“永远不会索引”“key 根本不是附件”都返回同一个 404，因此工具在失败后再读取该 key 的条目元数据来区分：
 
@@ -67,7 +66,8 @@
 }
 ```
 
-匹配规则固定为 Unicode `casefold` 后的字面量子串匹配：大小写不敏感，不使用正则表达式，不搜索整个资料库；重叠的不同原文区间会保留，casefold 展开造成的相同原文区间只计一次。结果中的 `start` 和 `end` 是原始未修改文本的 0 起始 code point 区间，`snippet_start`、`snippet_end` 是上下文片段在同一原文中的实际区间。`match_count` 是本次返回的数量，`total_matches` 是完整扫描后的唯一区间数量；达到 `max_matches` 时以 `has_more=true`、`truncated=true` 明确提示仍有结果。`text_revision` 可按连续读取的相同方式校验正文没有变化。
+匹配规则固定为 Unicode `casefold` 后的字面量子串匹配：大小写不敏感，不使用正则表达式，不搜索整个资料库；重叠的不同原文区间会保留，casefold 展开造成的相同原文区间只计一次。结果中的 `start` 和 `end` 是原始未修改文本的 0 起始 code point 区间，`snippet_start`、`snippet_end` 是上下文片段在同一原文中的实际区间。`match_count` 是本次返回的数量，`total_matches` 是完整扫描后的唯一区间数量；只有 `total_matches` 大于 `match_count`（仍有未返回的命中）时 `has_more` 才为 true。
+`text_revision` 可按连续读取的相同方式校验正文没有变化。
 
 该能力仍会让 Zotero 返回指定附件的完整索引文本，再在 MCP 进程内定位片段；它是轻量跳读工具，不是新的全文索引、向量检索或 PDF 解析器。
 

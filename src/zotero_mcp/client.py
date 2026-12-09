@@ -1315,7 +1315,8 @@ class Library:
         attachment, then a sole attachment or sole PDF. If selection is ambiguous,
         pass one of the candidates' attachment_key as item_key. For later chunks,
         pass the returned attachment_key as item_key and reuse text_revision.
-        Offsets are zero-based Unicode code points.
+        Offsets are zero-based Unicode code points; ``next_offset`` is null once
+        the end of the indexed text is reached.
         """
         selected_key, content, response = self._read_indexed_attachment(key(item_key))
         self._check_text_revision(content, text_revision, attachment_key=selected_key)

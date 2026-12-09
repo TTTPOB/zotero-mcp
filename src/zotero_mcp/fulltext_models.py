@@ -1,6 +1,6 @@
 """Typed views for Zotero-indexed fulltext reads."""
 
-from typing import Annotated, Any
+from typing import Annotated
 
 from pydantic import Field
 from typing_extensions import TypedDict
@@ -75,20 +75,15 @@ class FulltextCandidate(TypedDict):
 
 
 class IndexCoverage(TypedDict):
-    """Coverage reported by Zotero's fulltext index, when available."""
+    """Index coverage reported by Zotero's fulltext index.
+
+    Values come straight from the Zotero response; omitted fields are None.
+    """
 
     indexed_pages: int | None
     total_pages: int | None
-
-
-class ReadingCoverage(TypedDict):
-    """The portion of the indexed text included in this response."""
-
-    start: int
-    end: int
-    total_characters: int
-    reached_end: bool
-    complete: bool
+    indexed_chars: int | None
+    total_chars: int | None
 
 
 class FulltextChunk(TypedDict):
@@ -100,11 +95,7 @@ class FulltextChunk(TypedDict):
     next_offset: int | None
     total_characters: int
     text_revision: str
-    offset_unit: str
-    offset_base: int
-    index: dict[str, Any]
     index_coverage: IndexCoverage
-    reading_coverage: ReadingCoverage
 
 
 class AttachmentTextChunk(TypedDict):
@@ -141,11 +132,7 @@ class FulltextFindResult(TypedDict):
     match_count: int
     total_matches: int
     has_more: bool
-    truncated: bool
     matches: list[FulltextMatch]
     text_revision: str
     total_characters: int
-    offset_unit: str
-    offset_base: int
-    index: dict[str, Any]
     index_coverage: IndexCoverage
