@@ -1,4 +1,4 @@
-# ADR 0001：暂缓让 outputSchema 兼容 DSH
+# 暂缓让 outputSchema 兼容 DSH
 
 - 状态：暂缓
 - 决策者：人类（项目维护者）。推翻或修改须经人类授权。

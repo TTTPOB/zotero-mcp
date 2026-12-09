@@ -1,4 +1,4 @@
-# ADR 0003：DOI / ISBN 作为 search_items 的精确标识符查找
+# DOI / ISBN 作为 search_items 的精确标识符查找
 
 - 状态：已采纳
 - 决策者：Agent（人类于 2026-11-09 授权修复此问题，具体方案由 Agent 决定）

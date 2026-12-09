@@ -1,9 +1,9 @@
-# ADR 0009：全文工具统一使用 item_key
+# 全文工具统一使用 item_key
 
 - 状态：已采纳
 - 决策者：人类（2026-11-11 在评审中逐项选定）
 - 日期：2026-11-11
-- 涉及：A8；取代 ADR 0005 决策 1 中“参数名不变”的决定
+- 涉及：A8；取代 ADR `261109-fulltext-key-kinds-and-index-state` 决策 1 中“参数名不变”的决定
 
 ## 背景
 
@@ -15,7 +15,7 @@
 2. 两个工具的 `item_key` 均接受论文或附件 key，并共用解析代码。附件索引读取成功时直接返回；索引不可读才读取条目元数据区分父条目、无索引附件、笔记、批注、集合及未知 key。
 3. 结果继续返回实际的 `attachment_key`。后续读取或查找把它作为 `item_key` 传回，续读同时保留 `text_revision` 和 `next_offset`。
 4. 选择歧义时错误提示把某个候选的 `attachment_key` 作为 `item_key`。删除“把父 key 放进显式 attachment_key”的不可达错误分支及不再使用的 key 类型。
-5. 不修改 `read_attachment_text`、`get_annotations` 等其他工具的参数名。ADR 0005 的 key 分类、索引状态与错误决定继续有效；删除的旧参数对应分支不再适用。
+5. 不修改 `read_attachment_text`、`get_annotations` 等其他工具的参数名。ADR `261109-fulltext-key-kinds-and-index-state` 的 key 分类、索引状态与错误决定继续有效；删除的旧参数对应分支不再适用。
 
 ## 理由
 
