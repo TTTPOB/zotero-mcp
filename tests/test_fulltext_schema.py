@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 
 from zotero_mcp.server import build_server
@@ -47,6 +48,7 @@ async def test_fulltext_tools_expose_constrained_inputs_and_success(library, zot
     assert result.structuredContent["attachment_key"] == "ATTACH01"
 
 
+@pytest.mark.registry
 async def test_original_attachment_tools_expose_safe_schemas_and_annotations(library, zot):
     async with create_connected_server_and_client_session(build_server(library)) as session:
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}

@@ -2,6 +2,7 @@ import json
 from datetime import timedelta
 from typing import Any
 
+import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import CallToolResult, TextContent
 from pyzotero import ResourceNotFoundError
@@ -120,6 +121,7 @@ async def test_protocol_success_and_error_fit_write_output_schema(library, zot):
     assert invalid_content["error"]["code"] == "INVALID_ARGUMENT"
 
 
+@pytest.mark.registry
 def test_create_annotations_are_non_destructive(library):
     server = build_server(library)
     import asyncio

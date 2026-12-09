@@ -2,6 +2,7 @@ import json
 from datetime import timedelta
 from typing import Any
 
+import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import CallToolResult, TextContent
 
@@ -19,6 +20,7 @@ def text_content(result: CallToolResult) -> str:
     return block.text
 
 
+@pytest.mark.registry
 async def test_read_tools_publish_models_and_input_constraints(library, zot):
     async with create_connected_server_and_client_session(
         build_server(library), read_timeout_seconds=timedelta(seconds=10)

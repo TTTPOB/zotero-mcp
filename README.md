@@ -85,7 +85,7 @@ HTTP 使用 SDK 的无状态 Streamable HTTP：每个请求独立处理，不保
 
 正常开发安装：`uv sync --locked`，之后运行 `uv run ruff check .` 和 `uv run pytest`。
 
-一键运行全部检查：`uv run --group dev python scripts/check.py`，它依次执行 ruff check、ruff format --check、pyrefly check 和 pytest。新克隆后先执行 `git config core.hooksPath .githooks`，提交前会自动运行同一套检查。
+一键运行全部检查：`uv run --group dev python scripts/check.py`，它依次执行 ruff check、ruff format --check、pyrefly check 和完整 pytest。新克隆后先执行 `git config core.hooksPath .githooks`；提交前的 hook 只运行 `--fast` 版本（ruff、pyrefly 和带 `registry` 标记的注册表测试），完整测试需手动运行上面的命令。
 
 不安装项目的检查方式：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1`。脚本把锁定的依赖导出到临时文件，在全局 uv 缓存的临时环境中执行静态检查与测试，不安装本项目。
 

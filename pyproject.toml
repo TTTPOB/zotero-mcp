@@ -47,6 +47,7 @@ packages = ["src/zotero_mcp"]
 testpaths = ["tests"]
 pythonpath = ["src"]
 asyncio_mode = "auto"
+markers = ["registry: fast tool-registry consistency checks run by the pre-commit hook"]
 
 [tool.pyrefly]
 project-includes = ["src", "tests", "scripts"]

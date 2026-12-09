@@ -7,6 +7,12 @@
 - Use the matching Git tag format `v<version>`; do not hand-edit the generated version in `uv.lock` or `pyproject.toml`.
 - Verify with `uv lock --check`, tests, and the tag version workflow before publishing.
 
+## Checks
+
+- The pre-commit hook runs `scripts/check.py --fast`: ruff check, ruff format --check, pyrefly check, and only the tests marked `registry`. Enable it in a new clone with `git config core.hooksPath .githooks`.
+- Run the full suite manually with `uv run --group dev python scripts/check.py` before pushing or releasing.
+- Mark a test `@pytest.mark.registry` only when it reads the tool listing (`list_tools()`) and asserts tool names, the tool tables in `server.py`, annotations, schemas, or descriptions, with no `call_tool`, no mock return values, and no network. Keep such checks in separate tests rather than inside protocol tests.
+
 ## Language
 
 - Write all agent-facing text in English: tool and parameter descriptions, docstrings exposed through MCP, error messages, explanatory fields in results, and server instructions.

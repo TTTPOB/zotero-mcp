@@ -1,12 +1,14 @@
 import sys
 from datetime import timedelta
 
+import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import TextContent
 
 from zotero_mcp.server import READ_TOOLS, WRITE_TOOLS, build_server
 
 
+@pytest.mark.registry
 async def test_every_tool_parameter_has_a_description(library):
     tools = await build_server(library).list_tools()
     for tool in tools:
@@ -14,25 +16,27 @@ async def test_every_tool_parameter_has_a_description(library):
             assert schema.get("description", "").strip(), (tool.name, name)
 
 
+@pytest.mark.registry
+async def test_registered_tools_match_tool_tables(library):
+    tools = {tool.name: tool for tool in await build_server(library).list_tools()}
+    assert len(tools) == len(READ_TOOLS) + len(WRITE_TOOLS)
+    assert set(tools) == {f"zotero_{name}" for name in READ_TOOLS + WRITE_TOOLS}
+    assert all("semantic" not in name for name in tools)
+    delete_annotations = tools["zotero_delete_item"].annotations
+    assert delete_annotations is not None
+    assert delete_annotations.destructiveHint
+    search_annotations = tools["zotero_search_items"].annotations
+    assert search_annotations is not None
+    assert search_annotations.readOnlyHint
+    required = tools["zotero_update_item"].inputSchema["required"]
+    assert set(required) == {"item_key", "version", "changes"}
+
+
 async def test_protocol_discovery_read_write_and_shutdown(library, zot):
     server = build_server(library)
     async with create_connected_server_and_client_session(
         server, read_timeout_seconds=timedelta(seconds=10)
     ) as session:
-        listing = await session.list_tools()
-        tools = {tool.name: tool for tool in listing.tools}
-        assert len(tools) == len(READ_TOOLS) + len(WRITE_TOOLS)
-        assert set(tools) == {f"zotero_{name}" for name in READ_TOOLS + WRITE_TOOLS}
-        assert all("semantic" not in name for name in tools)
-        delete_annotations = tools["zotero_delete_item"].annotations
-        assert delete_annotations is not None
-        assert delete_annotations.destructiveHint
-        search_annotations = tools["zotero_search_items"].annotations
-        assert search_annotations is not None
-        assert search_annotations.readOnlyHint
-        required = tools["zotero_update_item"].inputSchema["required"]
-        assert set(required) == {"item_key", "version", "changes"}
-
         read = await session.call_tool("zotero_get_item_metadata", {"item_keys": ["ABCD1234"]})
         assert not read.isError
         assert read.structuredContent is not None
